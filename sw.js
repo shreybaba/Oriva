@@ -1,4 +1,4 @@
-const CACHE_NAME = "chapt-v1";
+const CACHE_NAME = "Oriva-v1";
 
 const APP_FILES = [
   "./",
@@ -6,7 +6,7 @@ const APP_FILES = [
   "./manifest.json",
   "./css/style.css",
   "./icon-192.png",
-  "./assets/chapt-logo.png",
+  "./assets/Oriva-logo.png",
 ];
 
 // Install Service Worker

@@ -1,10 +1,10 @@
-# <img src="assets/chapt-logo.png" width="48" align="center" alt="CHAPT Logo"> CHAPT
+# <img src="assets/Oriva-logo.png" width="48" align="center" alt="Oriva Logo"> Oriva
 
 ### Read. Navigate. Understand.
 
-**CHAPT** is a smart, installable PDF reader designed to make navigating lengthy documents easier. It automatically extracts chapters and subtopics from PDF files, transforming lengthy documents into structured, searchable reading experiences.
+**Oriva** is a smart, installable PDF reader designed to make navigating lengthy documents easier. It automatically extracts chapters and subtopics from PDF files, transforming lengthy documents into structured, searchable reading experiences.
 
-Built with a local-first approach, CHAPT stores your documents and reading progress directly on your device using IndexedDB.
+Built with a local-first approach, Oriva stores your documents and reading progress directly on your device using IndexedDB.
 
 **Add a book once, and read it anytime. No internet connection is required to reopen and read previously added books, provided the application has been loaded and its required resources are available offline.**
 
@@ -22,7 +22,7 @@ Built with a local-first approach, CHAPT stores your documents and reading progr
 
 ### Automatic Chapter and Subtopic Extraction
 
-CHAPT uses a multi-stage extraction engine to identify document structure:
+Oriva uses a multi-stage extraction engine to identify document structure:
 
 - **PDF Outline Detection:** Extracts native bookmarks and document outlines, including documents whose outlines contain only top-level chapters.
 - **Table of Contents Scanning:** Detects subtopics from TOC entries and matches them to their parent chapters.
@@ -54,9 +54,9 @@ The extracted hierarchy makes it easier to explore lengthy books, notes, manuals
 
 ### Progressive Web App (PWA)
 
-CHAPT can be installed as a Progressive Web App through supported browsers.
+Oriva can be installed as a Progressive Web App through supported browsers.
 
-- Install CHAPT directly on your desktop.
+- Install Oriva directly on your desktop.
 - Launch it in a standalone application window.
 - Custom application name, icons, and theme.
 - Service Worker-based application resource caching.
@@ -66,7 +66,7 @@ CHAPT can be installed as a Progressive Web App through supported browsers.
 
 ## How It Works
 
-CHAPT follows a simple document-processing workflow:
+Oriva follows a simple document-processing workflow:
 
 1. **Import:** Add a PDF to your personal library.
 2. **Analyze:** The extraction engine examines bookmarks, TOC pages, and heading patterns.
@@ -78,7 +78,7 @@ CHAPT follows a simple document-processing workflow:
 
 ## Offline Functionality
 
-CHAPT follows a local-first architecture.
+Oriva follows a local-first architecture.
 
 Once a book has been imported, its PDF file and associated information are stored in IndexedDB on your device.
 
@@ -87,7 +87,7 @@ This means:
 - Previously imported books can be reopened without downloading them again.
 - Reading progress remains stored locally.
 - Chapter navigation and document processing work without requiring cloud services.
-- You can continue reading without an active internet connection, provided CHAPT's application resources and PDF.js are available offline.
+- You can continue reading without an active internet connection, provided Oriva's application resources and PDF.js are available offline.
 
 **Your books stay on your device, ready whenever you want to read.**
 
@@ -110,10 +110,10 @@ This means:
 ## Project Structure
 
 ```text
-Chapt/
+Oriva/
 │
 ├── assets/
-│   └── chapt-logo.png
+│   └── Oriva-logo.png
 │
 ├── css/
 │   ├── base/
@@ -162,13 +162,13 @@ Chapt/
 **1. Clone the repository**
 
 ```bash
-git clone https://github.com/shreybaba/Chapt.git
+git clone https://github.com/shreybaba/Oriva.git
 ```
 
 **2. Navigate to the project directory**
 
 ```bash
-cd Chapt
+cd Oriva
 ```
 
 **3. Start a local development server**
@@ -185,7 +185,7 @@ Alternatively, using Node.js:
 npx serve .
 ```
 
-**4. Open CHAPT**
+**4. Open Oriva**
 
 Visit:
 
@@ -197,22 +197,22 @@ A local server is recommended for proper Service Worker and PWA functionality.
 
 ---
 
-## Installing CHAPT
+## Installing Oriva
 
-CHAPT can be installed as a desktop application through supported browsers.
+Oriva can be installed as a desktop application through supported browsers.
 
-1. Open the deployed CHAPT website.
+1. Open the deployed Oriva website.
 2. Locate the browser's Install option.
-3. Select Install CHAPT.
-4. Launch CHAPT from your desktop or application launcher.
+3. Select Install Oriva.
+4. Launch Oriva from your desktop or application launcher.
 
-CHAPT opens in a standalone application window, providing an application-like reading experience.
+Oriva opens in a standalone application window, providing an application-like reading experience.
 
 ---
 
 ## Privacy First
 
-CHAPT is designed around local document storage and user privacy.
+Oriva is designed around local document storage and user privacy.
 
 - PDF files are stored locally using IndexedDB.
 - Reading progress and document metadata are maintained on the device.
@@ -225,7 +225,7 @@ CHAPT is designed around local document storage and user privacy.
 
 <div align="center">
 
-### CHAPT
+### Oriva
 
 **Read. Navigate. Understand.**
 
