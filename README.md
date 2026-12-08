@@ -1,6 +1,6 @@
 # <img src="assets/Oriva-logo.png" width="48" align="center" alt="Oriva Logo"> Oriva
 
-### Read. Navigate. Understand.
+### A smarter way to read.
 
 **Oriva** is a smart, installable PDF reader designed to make navigating lengthy documents easier. It automatically extracts chapters and subtopics from PDF files, transforming lengthy documents into structured, searchable reading experiences.
 
