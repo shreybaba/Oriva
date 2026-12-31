@@ -161,16 +161,16 @@ const LibraryManager = (() => {
 
       // Check Chapters
       const hasSubtopics = (meta.chapters || []).some((c) => c.children && c.children.length > 0);
-      if (meta.chapters && meta.chapters.length && (hasSubtopics || meta.indexVersion === 2)) {
+      if (meta.chapters && meta.chapters.length && meta.indexVersion === 3) {
         ChaptersManager.setChapters(meta.chapters);
         ChaptersManager.setBadge('outline', '● Stored Index');
       } else {
         App.showLoading(true, 'Extracting chapters...', 'Scanning table of contents & sub-topics');
         const pdfDoc = ReaderManager.getPdfDoc();
-        await ChaptersManager.extractText(pdfDoc, 30);
+        await ChaptersManager.extractText(pdfDoc);
         const chs = await ChaptersManager.detectChapters(pdfDoc, ReaderManager.getTotalPages());
         meta.chapters = chs;
-        meta.indexVersion = 2;
+        meta.indexVersion = 3;
         StorageManager.saveBook(meta);
         ChaptersManager.setChapters(chs);
       }
@@ -236,10 +236,10 @@ const LibraryManager = (() => {
 
       // 6. Extract chapters using extraction engine
       App.showLoading(true, 'Extracting chapters & index...', 'Analyzing document structure');
-      await ChaptersManager.extractText(pdfDoc, 30);
+      await ChaptersManager.extractText(pdfDoc);
       const chapters = await ChaptersManager.detectChapters(pdfDoc, totalPages);
       meta.chapters = chapters;
-      meta.indexVersion = 2;
+      meta.indexVersion = 3;
 
       // 7. Save metadata and render chapters
       StorageManager.saveBook(meta);
