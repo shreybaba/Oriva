@@ -1,9 +1,6 @@
 /**
  * ChaptersManager — PDF Index & Chapters Extraction Engine
- * Preserves the untouched chapter extraction logic:
- * 1. PDF Outline / Bookmark extraction (Built-in)
- * 2. Table of Contents text scanning (TOC Regex)
- * 3. Page heading regex pattern scanning (Scan Regex)
+ * Bookmarks first, then numbered headings, then contents pages + font sizes.
  */
 
 const ChaptersManager = (() => {
@@ -20,55 +17,41 @@ const ChaptersManager = (() => {
       .replace(/"/g, '&quot;');
   }
 
+  // --- Text extraction: every page, keeping font size and position ---
   async function getPageLines(pg) {
     const tc = await pg.getTextContent();
-    const linesMap = new Map();
+    const height = pg.view ? pg.view[3] - pg.view[1] : 842;
+    const base = pg.view ? pg.view[1] : 0;
+    const rows = new Map();
     for (const it of tc.items) {
-      if (!it.str) continue;
+      if (!it.str || !it.str.trim()) continue;
       const x = it.transform[4];
-      const y = Math.round(it.transform[5] / 2) * 2;
-      if (!linesMap.has(y)) linesMap.set(y, []);
-      linesMap.get(y).push({ x, w: it.width || 0, str: it.str });
+      const y = Math.round(it.transform[5] / 3) * 3;
+      if (!rows.has(y)) rows.set(y, []);
+      const row = rows.get(y);
+      // shadow/outline headings draw the same text twice
+      if (row.some((o) => o.str === it.str && Math.abs(o.x - x) < 3)) continue;
+      row.push({ x, w: it.width || 0, str: it.str, size: Math.abs(it.transform[3]) || it.height || 10 });
     }
-    const sortedYs = Array.from(linesMap.keys()).sort((a, b) => b - a);
-    const lines = [];
-    for (const y of sortedYs) {
-      const items = linesMap.get(y).sort((a, b) => a.x - b.x);
-      let line = '';
-      let prevEnd = null;
-      for (const item of items) {
-        if (!item.str.trim()) {
-          if (line && !line.endsWith(' ')) line += ' ';
-          if (prevEnd === null) prevEnd = item.x + item.w;
-          else prevEnd = Math.max(prevEnd, item.x + item.w);
-          continue;
-        }
-        if (prevEnd !== null) {
-          const gap = item.x - prevEnd;
-          if (gap > 14) {
-            line += '   ';
-          } else if (gap > 2 && !line.endsWith(' ') && !item.str.startsWith(' ')) {
-            line += ' ';
-          }
-        }
-        line += item.str;
-        prevEnd = item.x + item.w;
+    return [...rows.keys()].sort((a, b) => b - a).map((y) => {
+      let text = '', end = null, size = 0;
+      for (const i of rows.get(y).sort((a, b) => a.x - b.x)) {
+        if (end !== null && i.x - end > i.size * 0.2) text += ' ';
+        text += i.str;
+        end = i.x + i.w;
+        size = Math.max(size, i.size);
       }
-      const trimmed = line.trim();
-      if (trimmed) lines.push(trimmed);
-    }
-    return lines.join('\n');
+      const rel = (y - base) / height;
+      return { text: text.replace(/\s+/g, ' ').trim(), size, y, margin: rel > 0.92 || rel < 0.08 };
+    });
   }
 
-  // --- Index & Text Extraction ---
-  async function extractText(pdfDoc, maxLimit = 100) {
+  async function extractText(pdfDoc) {
     pageTexts = [];
-    const maxPages = Math.min(pdfDoc.numPages, maxLimit);
-    for (let i = 1; i <= maxPages; i++) {
+    for (let i = 1; i <= pdfDoc.numPages; i++) {
       try {
-        const pg = await pdfDoc.getPage(i);
-        const text = await getPageLines(pg);
-        pageTexts.push({ page: i, text });
+        const lines = await getPageLines(await pdfDoc.getPage(i));
+        pageTexts.push({ page: i, lines, text: lines.map((l) => l.text).join('\n') });
       } catch (err) {
         console.warn(`Text extraction error on page ${i}:`, err);
       }
@@ -76,291 +59,230 @@ const ChaptersManager = (() => {
     return pageTexts;
   }
 
-  function hasAnyChildren(chapters) {
-    return Array.isArray(chapters) && chapters.some((c) => c.children && c.children.length > 0);
+  const norm = (s) => (s || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+
+  function bodySize() {
+    const count = new Map();
+    for (const p of pageTexts) for (const l of p.lines) {
+      const s = Math.round(l.size * 2) / 2;
+      count.set(s, (count.get(s) || 0) + l.text.length);
+    }
+    return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] || 10;
   }
 
-  // --- Chapter Detection ---
-  async function detectChapters(pdfDoc, totalPages) {
-    // 1. Try Built-in Outline
-    try {
-      const ol = await pdfDoc.getOutline();
-      if (ol && ol.length >= 2) {
-        const r = await parseOutline(pdfDoc, ol);
-        if (r && r.length >= 2) {
-          // If outline has no sub-topics, enrich from TOC or page headings
-          if (!hasAnyChildren(r)) {
-            await enrichWithSubtopics(pdfDoc, r, totalPages);
-          }
-          setBadge('outline', '● Built-in');
-          allChapters = r;
-          currentChapters = [...r];
-          return r;
-        }
-      }
-    } catch (e) {
-      console.warn('Outline extraction failed:', e);
-    }
-
-    // 2. Try TOC text scanning
-    try {
-      const toc = scanTOC(totalPages);
-      if (toc && toc.length >= 3) {
-        setBadge('outline', '● TOC');
-        allChapters = toc;
-        currentChapters = [...toc];
-        return toc;
-      }
-    } catch (e) {
-      console.warn('TOC scan failed:', e);
-    }
-
-    // 3. Fallback to Regex Scan across pages
-    try {
-      const r = regexScan();
-      setBadge('scan', '○ Scan');
-      allChapters = r;
-      currentChapters = [...r];
-      return r;
-    } catch (e) {
-      console.warn('Regex scan failed:', e);
-    }
-
-    allChapters = [];
-    currentChapters = [];
-    return [];
+  // Running headers/footers: the same margin text on 3+ pages
+  function stripHeaders() {
+    const key = (l) => norm(l.text.replace(/\d+/g, ''));
+    const count = new Map();
+    for (const p of pageTexts) for (const k of new Set(p.lines.filter((l) => l.margin).map(key))) count.set(k, (count.get(k) || 0) + 1);
+    for (const p of pageTexts) p.lines = p.lines.filter((l) => !(l.margin && count.get(key(l)) >= 3));
   }
 
-  async function parseOutline(pdfDoc, ol) {
-    const res = [];
-    for (const item of ol) {
-      if (!item.dest && !item.url) continue;
-      let pn = 1;
+  // --- Contents pages ---
+  function readContents() {
+    const re = /^(?:(?:chapter|unit)\s*)?(?:(\d{1,2})(?![.\d]\d)\s*[.):]?\s*)?(\p{L}.*?)[\s.…·]+(\d{1,4})(?:\s*[-–]\s*\d{1,4})?$/iu;
+    const pages = new Set(), entries = [];
+    let started = false;
+    for (const p of pageTexts.slice(0, 30)) {
+      const hits = p.lines.map((l) => l.text.match(re)).filter(Boolean);
+      const header = p.lines.some((l) => /^(table of )?contents$|^index$|^विषय[- ]?सूची$/i.test(l.text));
+      if (header || (hits.length >= (started ? 3 : 5) && hits.length > p.lines.length * 0.4)) {
+        started = true;
+        pages.add(p.page);
+        for (const m of hits) entries.push({ num: m[1] ? +m[1] : null, title: m[2].trim(), printed: +m[3] });
+      } else if (started) break;
+    }
+    return { pages, entries };
+  }
+
+  // --- Clickable contents: each link already knows its target page ---
+  async function readLinks(pdfDoc) {
+    const entries = [], pages = new Set(), seen = new Set();
+    for (const p of pageTexts.slice(0, 30)) {
+      let links = [];
       try {
-        let d = item.dest;
-        if (typeof d === 'string') d = await pdfDoc.getDestination(d);
-        if (d) pn = (await pdfDoc.getPageIndex(d[0])) + 1;
-      } catch (e) {}
-
-      const children = [];
-      for (const sub of (item.items || [])) {
-        let sp = pn;
+        const annots = await (await pdfDoc.getPage(p.page)).getAnnotations();
+        links = annots.filter((a) => a.subtype === 'Link' && a.dest).sort((a, b) => b.rect[3] - a.rect[3]);
+      } catch (e) { /* no links on this page */ }
+      // contents = several links; the block ends at the first page without them
+      if (links.length < (pages.size ? 2 : 5)) { if (pages.size) break; continue; }
+      pages.add(p.page);
+      for (const a of links) {
         try {
-          let d = sub.dest;
-          if (typeof d === 'string') d = await pdfDoc.getDestination(d);
-          if (d) sp = (await pdfDoc.getPageIndex(d[0])) + 1;
-        } catch (e) {}
-        children.push({ title: sub.title, page: sp });
-      }
-      res.push({ title: item.title, page: pn, children });
-    }
-    return res;
-  }
-
-  function parseTOCLines(pagesSubset, totalPages) {
-    const gapRe = /^(.{2,90}?)\s*(?:\.{2,}|\s{2,})\s*(\d{1,4})$/;
-    const numberedRe = /^(\d{1,2}\.\d{1,2}(?:\.\d{1,2})?\s+.{2,80}?)\s+(\d{1,4})$/;
-    const entries = [];
-    for (const pt of pagesSubset) {
-      const lines = pt.text.split('\n');
-      for (const ln of lines) {
-        const t = ln.trim();
-        const m = t.match(gapRe) || t.match(numberedRe);
-        if (m) {
-          const title = m[1].trim();
-          const pg = parseInt(m[2], 10);
-          if (title.length > 2 && pg > 0 && pg <= totalPages) {
-            entries.push({ title, page: pg });
+          const d = typeof a.dest === 'string' ? await pdfDoc.getDestination(a.dest) : a.dest;
+          const page = (typeof d[0] === 'number' ? d[0] : await pdfDoc.getPageIndex(d[0])) + 1;
+          const title = p.lines.filter((l) => l.y >= a.rect[1] - 3 && l.y <= a.rect[3])
+            .map((l) => l.text).join(' ').replace(/[\s.…·]+\d*$/, '');
+          if (page > p.page && title.length > 2 && !seen.has(page)) {
+            seen.add(page);
+            entries.push({ title, page });
           }
-        }
+        } catch (e) { /* broken link */ }
       }
     }
-    return entries;
+    return { entries: entries.sort((a, b) => a.page - b.page), pages };
   }
 
-  function normalizeTitle(s) {
-    return (s || '')
-      .toLowerCase()
-      .replace(/^(chapter|part)\s+/i, '')
-      .replace(/[^a-z0-9]+/g, ' ')
-      .trim();
+  // Subtopics = text a little bigger than the body, inside each chapter
+  function addSubtopics(chapters, body) {
+    chapters.forEach((c, i) => {
+      const end = chapters[i + 1]?.page || pageTexts.length + 1;
+      const seen = new Set([norm(c.title.replace(/^\d+\.\s*/, ''))]);
+      for (const p of pageTexts.slice(c.page - 1, end - 1)) for (const l of p.lines) {
+        const k = norm(l.text);
+        if (!l.margin && l.size > body * 1.08 && l.size < body * 1.5 && l.text.length > 3 && l.text.length < 80 &&
+            /\p{L}{3}/u.test(l.text) && !/^part\s/i.test(l.text) && !seen.has(k)) {
+          seen.add(k);
+          c.children.push({ title: l.text, page: p.page });
+        }
+      }
+    });
+    return chapters;
   }
 
-  function extractChapterNumber(title) {
-    const m = (title || '').trim().match(/^(?:chapter\s+)?(\d{1,3})\b/i);
-    return m ? m[1] : null;
-  }
-
-  function extractSubNumber(title) {
-    const m = (title || '').trim().match(/^(\d{1,3})\.\d+(?:\.\d+)*/);
-    return m ? m[1] : null;
-  }
-
-  async function enrichWithSubtopics(pdfDoc, chapters, totalPages) {
-    if (!pageTexts.length && pdfDoc) {
-      await extractText(pdfDoc, 30);
-    }
-
-    // 1. Try extracting sub-topics from TOC pages (first 30 pages)
-    const tocEntries = parseTOCLines(pageTexts.slice(0, 30), totalPages);
-    if (tocEntries.length >= 4) {
-      // Estimate page offset between printed TOC pages and PDF pages
-      let offset = 0;
-      const offsets = [];
-      for (const ch of chapters) {
-        const chNorm = normalizeTitle(ch.title);
-        const match = tocEntries.find((e) => {
-          const eNorm = normalizeTitle(e.title);
-          return eNorm === chNorm || (chNorm.length > 5 && eNorm.includes(chNorm));
-        });
-        if (match) {
-          offsets.push(ch.page - match.page);
-        }
-      }
-      if (offsets.length > 0) {
-        offsets.sort((a, b) => a - b);
-        offset = offsets[Math.floor(offsets.length / 2)];
-      }
-
-      // Attach non-chapter TOC entries as sub-topics
-      const chNormSet = new Set(chapters.map((c) => normalizeTitle(c.title)));
-      for (const entry of tocEntries) {
-        const eNorm = normalizeTitle(entry.title);
-        if (chNormSet.has(eNorm)) continue;
-
-        const pdfPage = Math.max(1, Math.min(totalPages, entry.page + offset));
-        const subNum = extractSubNumber(entry.title);
-
-        let targetCh = null;
-        if (subNum) {
-          targetCh = chapters.find((c) => extractChapterNumber(c.title) === subNum);
-        }
-        if (!targetCh) {
-          for (let i = 0; i < chapters.length; i++) {
-            const startPg = chapters[i].page;
-            const endPg = i + 1 < chapters.length ? chapters[i + 1].page : totalPages + 1;
-            if (pdfPage >= startPg && pdfPage < endPg) {
-              targetCh = chapters[i];
-              break;
-            }
-          }
-        }
-
-        if (targetCh) {
-          if (!targetCh.children) targetCh.children = [];
-          if (!targetCh.children.some((s) => s.title === entry.title && s.page === pdfPage)) {
-            targetCh.children.push({ title: entry.title, page: pdfPage });
-          }
-        }
-      }
-
-      if (hasAnyChildren(chapters)) return;
-    }
-
-    // 2. Fallback: scan document pages for numbered sub-headings (e.g. "1.1 Overview")
-    if (!pdfDoc) return;
-    const subRe = /^(\d{1,2}\.\d{1,2}(?:\.\d{1,2})?)\s+([A-Za-z][^\n]{2,90})$/;
-    const seen = new Set();
-    const scanLimit = Math.min(totalPages, 600);
-
-    for (let p = 1; p <= scanLimit; p++) {
-      let text = '';
-      const cached = pageTexts.find((pt) => pt.page === p);
-      if (cached) {
-        text = cached.text;
-      } else {
-        try {
-          const pg = await pdfDoc.getPage(p);
-          text = await getPageLines(pg);
-        } catch (e) {
-          continue;
-        }
-      }
-
-      for (const ln of text.split('\n')) {
-        const t = ln.trim();
-        const m = t.match(subRe);
-        if (!m) continue;
-        const parentNum = m[1].split('.')[0];
-        let targetCh = chapters.find((c) => extractChapterNumber(c.title) === parentNum);
-        if (!targetCh) {
-          for (let i = 0; i < chapters.length; i++) {
-            const startPg = chapters[i].page;
-            const endPg = i + 1 < chapters.length ? chapters[i + 1].page : totalPages + 1;
-            if (p >= startPg && p < endPg) {
-              targetCh = chapters[i];
-              break;
-            }
-          }
-        }
-        if (targetCh) {
-          const key = `${targetCh.title}|${t}`;
-          if (!seen.has(key)) {
-            seen.add(key);
-            if (!targetCh.children) targetCh.children = [];
-            targetCh.children.push({ title: t, page: p });
-          }
-        }
+  // --- Numbered headings in the body (1.1, 1.1.1) ---
+  function numberedHeadings(body, skip) {
+    const re = /^(\d{1,2})\.(\d{1,2})(?:\.(\d{1,2}))?\.?\s*(\p{L}.{1,90})$/u;
+    const found = new Map();
+    for (const p of pageTexts) {
+      if (skip.has(p.page)) continue;
+      for (const l of p.lines) {
+        const m = l.text.match(re);
+        if (!m || +m[1] === 0 || /[.?,;=]$/.test(l.text)) continue;
+        const caps = m[4] === m[4].toUpperCase() && /[A-Z]{3}/.test(m[4]);
+        if (!(l.size > body * 1.07 || (caps && l.size >= body * 0.95))) continue;
+        const id = [m[1], m[2], m[3]].filter(Boolean).join('.');
+        if (!found.has(id)) found.set(id, { chapter: +m[1], title: `${id} ${m[4]}`, page: p.page });
       }
     }
+    return [...found.values()];
   }
 
-  function groupSubEntries(flatList) {
+  // Largest text on a page = likely chapter title
+  function bigTitle(p, body) {
+    const big = p.lines.filter((l) => !l.margin && l.size > body * 1.3 && /\p{L}{3}/u.test(l.text) &&
+      !/^(chapter|unit)\b[\s\d.]*$/i.test(l.text) && !/^\d+\./.test(l.text));
+    if (!big.length) return null;
+    const max = Math.max(...big.map((l) => l.size));
+    return big.filter((l) => l.size > max * 0.9).map((l) => l.text).join(' ').slice(0, 120);
+  }
+
+  // PDF page for each contents entry: find the title, then apply the usual offset
+  function locate(entries, body, skip) {
+    const last = Math.max(0, ...skip);
+    const hits = entries.map((e) => pageTexts.find((p) => p.page > last &&
+      norm(p.lines.filter((l) => l.size > body * 1.15).map((l) => l.text).join(' ')).includes(norm(e.title)))?.page);
+    const offs = hits.map((h, i) => (h ? h - entries[i].printed : null)).filter((v) => v !== null).sort((a, b) => a - b);
+    const off = offs.length ? offs[Math.floor(offs.length / 2)] : last;
+    return entries.map((e, i) => ({ ...e, page: hits[i] || Math.max(1, Math.min(pageTexts.length, e.printed + off)) }));
+  }
+
+  function fromNumbering(subs, toc, body) {
     const chapters = [];
-    const subRe = /^(\d{1,3})\.\d+/;
-    for (const item of flatList) {
-      const m = item.title.trim().match(subRe);
-      if (m && chapters.length > 0) {
-        const parentNum = m[1];
-        const parent =
-          chapters.find((c) => extractChapterNumber(c.title) === parentNum) ||
-          chapters[chapters.length - 1];
-        parent.children.push({ title: item.title, page: item.page });
-      } else {
-        chapters.push({ title: item.title, page: item.page, children: [] });
+    let prevPage = 0;
+    for (const n of [...new Set(subs.map((s) => s.chapter))].sort((a, b) => a - b)) {
+      const children = subs.filter((s) => s.chapter === n);
+      const first = Math.min(...children.map((c) => c.page));
+      // walk back to the chapter's opening page
+      let start = first, title = null;
+      for (let p = first; p > Math.max(prevPage, first - 8); p--) {
+        const pg = pageTexts[p - 1];
+        const t = pg && bigTitle(pg, body);
+        if (t) { start = p; title = t; break; }
       }
+      const listed = toc.find((e) => e.num === n);
+      title = listed?.title || title;
+      chapters.push({ title: title ? `${n}. ${title}` : `Chapter ${n}`, page: start,
+        children: children.map(({ title, page }) => ({ title, page })) });
+      prevPage = Math.max(...children.map((c) => c.page));
     }
     return chapters;
   }
 
-  function scanTOC(totalPages) {
-    const re = /(.{3,60})\s+\.{2,}\s*(\d+)$|(.{3,60})\s{3,}(\d+)$/;
-    const found = [];
-    for (const pt of pageTexts.slice(0, 25)) {
-      const lines = pt.text.split('\n');
-      let cnt = 0;
-      for (const ln of lines) {
-        const m = ln.trim().match(re);
-        if (m) {
-          cnt++;
-          const t = (m[1] || m[3]).trim();
-          const pg = parseInt(m[2] || m[4], 10);
-          if (t.length > 2 && pg > 0 && pg <= totalPages) {
-            found.push({ title: t, page: pg, children: [] });
-          }
-        }
+  // Books without numbered sections: chapters from contents/large titles, subtopics from bigger text
+  function fromLayout(toc, body, skip) {
+    let chapters = toc.map((e) => ({ title: e.num ? `${e.num}. ${e.title}` : e.title, page: e.page, children: [] }));
+    if (!chapters.length) {
+      for (const p of pageTexts) {
+        const t = p.lines.some((l) => l.size > body * 1.5) && bigTitle(p, body);
+        if (t && !skip.has(p.page)) chapters.push({ title: t, page: p.page, children: [] });
       }
-      if (cnt >= 4) return groupSubEntries(found);
     }
-    return [];
+    chapters.sort((a, b) => a.page - b.page);
+    return addSubtopics(chapters, body);
   }
 
-  function regexScan() {
-    const re = /^(chapter\s+[\divxlcIVXLC]+|part\s+[\divxlcIVXLC]+|\d{1,2}(?:\.\d{1,2})?[\.\:\s]+\s*[A-Z])/i;
+  // --- Chapter Detection ---
+  async function parseOutline(pdfDoc, ol) {
+    const pageOf = async (item) => {
+      try {
+        let d = item.dest;
+        if (typeof d === 'string') d = await pdfDoc.getDestination(d);
+        return d ? (await pdfDoc.getPageIndex(d[0])) + 1 : null;
+      } catch (e) { return null; }
+    };
     const res = [];
-    const seen = new Set();
-    for (const { page, text } of pageTexts) {
-      for (const ln of text.split('\n')) {
-        const t = ln.trim();
-        if (t.length < 2 || t.length > 120) continue;
-        const k = `${page}|${t}`;
-        if (re.test(t) && !seen.has(k)) {
-          seen.add(k);
-          res.push({ title: t, page, children: [] });
+    for (const item of ol) {
+      const page = await pageOf(item);
+      if (!page) continue;
+      const children = [];
+      const walk = async (items) => {
+        for (const sub of items || []) {
+          const p = await pageOf(sub);
+          if (p) children.push({ title: sub.title, page: p });
+          await walk(sub.items);
         }
-      }
+      };
+      await walk(item.items);
+      res.push({ title: item.title, page, children });
     }
-    return groupSubEntries(res).slice(0, 80);
+    return res;
+  }
+
+  async function detectChapters(pdfDoc) {
+    if (pageTexts.length !== pdfDoc.numPages) await extractText(pdfDoc);
+    stripHeaders();
+    const body = bodySize();
+    const { pages, entries } = readContents();
+    const toc = locate(entries, body, pages);
+    const subs = numberedHeadings(body, pages);
+
+    let links;
+    let result = [], label = '○ Scan', type = 'scan';
+    try {
+      const ol = await pdfDoc.getOutline();
+      if (ol) result = await parseOutline(pdfDoc, ol);
+    } catch (e) {
+      console.warn('Outline extraction failed:', e);
+    }
+    // trust bookmarks only if they look like real chapters
+    if (result.length >= 2 && new Set(result.map((c) => c.page)).size > 1) {
+      label = '● Built-in'; type = 'outline';
+      result.forEach((c, i) => {
+        const end = result[i + 1]?.page || pdfDoc.numPages + 1;
+        if (!c.children.length) c.children = subs.filter((s) => s.page >= c.page && s.page < end)
+          .map(({ title, page }) => ({ title, page }));
+      });
+    } else if ((links = await readLinks(pdfDoc)).entries.length >= 3) {
+      label = '● TOC'; type = 'outline';
+      result = links.entries.map((e) => ({ ...e, children: [] }));
+      const mine = numberedHeadings(body, links.pages);
+      if (mine.length) result.forEach((c, i) => {
+        const end = result[i + 1]?.page || pdfDoc.numPages + 1;
+        c.children = mine.filter((h) => h.page >= c.page && h.page < end).map(({ title, page }) => ({ title, page }));
+      });
+      else addSubtopics(result, body);
+    } else if (subs.length >= 2) {
+      result = fromNumbering(subs, toc, body);
+    } else {
+      result = fromLayout(toc, body, pages);
+      if (toc.length) { label = '● TOC'; type = 'outline'; }
+    }
+
+    setBadge(type, label);
+    allChapters = result;
+    currentChapters = [...result];
+    return result;
   }
 
   // --- Chapter UI Rendering & Navigation ---
