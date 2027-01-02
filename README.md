@@ -148,10 +148,8 @@ Oriva/
 │
 ├── .gitignore
 ├── index.html
-├── implementation.md
 ├── LICENSE
 ├── manifest.json
-├── Oriva-setup-steps.pdf
 ├── README.md
 └── sw.js
 ```
