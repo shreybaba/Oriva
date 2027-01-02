@@ -7,6 +7,7 @@ const ChaptersManager = (() => {
   let allChapters = [];
   let currentChapters = [];
   let pageTexts = [];
+  const AI_CHAPTER_ENDPOINT = '';
 
   function esc(s) {
     if (!s) return '';
@@ -60,6 +61,21 @@ const ChaptersManager = (() => {
   }
 
   const norm = (s) => (s || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+
+  function locatePrintedPage(printed, title) {
+    const titleNorm = norm(title);
+    if (titleNorm) {
+      const match = pageTexts.find((p) =>
+        norm(p.lines.map((l) => l.text).join(' ')).includes(titleNorm)
+      );
+      if (match) return match.page;
+    }
+    const pageNumber = Number(printed);
+    if (Number.isFinite(pageNumber) && pageNumber > 0) {
+      return Math.min(pageTexts.length, pageNumber);
+    }
+    return 1;
+  }
 
   function bodySize() {
     const count = new Map();
@@ -279,6 +295,35 @@ const ChaptersManager = (() => {
       if (toc.length) { label = '● TOC'; type = 'outline'; }
     }
 
+    if (AI_CHAPTER_ENDPOINT && result.length < 2) {
+      try {
+        const text = pageTexts.map((p) =>
+          `[page ${p.page}] ${p.lines.map((l) => l.text).join('\n')}`
+        ).join('\n').slice(0, 60000);
+        const response = await fetch(AI_CHAPTER_ENDPOINT, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ text }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || `AI request failed (${response.status})`);
+        if (Array.isArray(data.chapters) && data.chapters.length) {
+          result = data.chapters.map((chapter) => ({
+            title: String(chapter.title || '').trim(),
+            page: locatePrintedPage(chapter.printed, chapter.title),
+            children: (chapter.children || []).map((child) => ({
+              title: String(child.title || '').trim(),
+              page: locatePrintedPage(child.printed, child.title),
+            })).filter((child) => child.title),
+          })).filter((chapter) => chapter.title);
+          label = '● AI'; type = 'outline';
+        }
+      } catch (error) {
+        console.warn('Oriva AI extraction failed:', error);
+      }
+    }
+
+    console.log(`Oriva extraction v3: ${type}; ${result.length} chapters`);
     setBadge(type, label);
     allChapters = result;
     currentChapters = [...result];

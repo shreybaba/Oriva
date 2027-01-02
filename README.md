@@ -28,6 +28,7 @@ Oriva uses a multi-stage extraction engine to identify document structure:
 - **Table of Contents Scanning:** Detects subtopics from TOC entries and matches them to their parent chapters.
 - **Regex-Based Heading Detection:** Falls back to scanning document pages for numbered sub-headings when subtopics are not available from the outline or TOC.
 - **Hierarchical Organization:** Groups numbered sections under their corresponding parent chapters instead of displaying them as separate top-level entries.
+- **Optional AI Extraction:** Sends extracted PDF text to a configured Gemini serverless API when the local chapter methods do not find enough structure.
 
 The extracted hierarchy makes it easier to explore lengthy books, notes, manuals, and academic documents.
 
@@ -69,7 +70,7 @@ Oriva can be installed as a Progressive Web App through supported browsers.
 Oriva follows a simple document-processing workflow:
 
 1. **Import:** Add a PDF to your personal library.
-2. **Analyze:** The extraction engine examines bookmarks, TOC pages, and heading patterns.
+2. **Analyze:** The extraction engine examines bookmarks, TOC pages, and heading patterns. It can optionally use Gemini when local detection is insufficient.
 3. **Organize:** Detected chapters and subtopics are converted into a navigable hierarchy.
 4. **Read:** Open the document and navigate through its structure.
 5. **Resume:** Your reading position and progress are saved locally.
@@ -86,7 +87,8 @@ This means:
 
 - Previously imported books can be reopened without downloading them again.
 - Reading progress remains stored locally.
-- Chapter navigation and document processing work without requiring cloud services.
+- Local chapter navigation and document processing work without requiring cloud services.
+- AI chapter extraction requires an internet connection and a configured Vercel endpoint.
 - You can continue reading without an active internet connection, provided Oriva's application resources and PDF.js are available offline.
 
 **Your books stay on your device, ready whenever you want to read.**
@@ -104,6 +106,8 @@ This means:
 | IndexedDB        | Local PDF and metadata storage                   |
 | Service Worker   | Application resource caching and offline support |
 | Web App Manifest | PWA identity and installation configuration      |
+| Vercel           | Optional Gemini serverless API hosting           |
+| Google Gemini    | Optional AI chapter extraction                   |
 
 ---
 
@@ -113,7 +117,11 @@ This means:
 Oriva/
 │
 ├── assets/
+│   ├── icon-192.png
 │   └── Oriva-logo.png
+│
+├── api/
+│   └── chapters.js
 │
 ├── css/
 │   ├── base/
@@ -139,10 +147,11 @@ Oriva/
 │   └── storage.js
 │
 ├── .gitignore
-├── icon-192.png
 ├── index.html
+├── implementation.md
 ├── LICENSE
 ├── manifest.json
+├── Oriva-setup-steps.pdf
 ├── README.md
 └── sw.js
 ```
@@ -197,6 +206,22 @@ A local server is recommended for proper Service Worker and PWA functionality.
 
 ---
 
+## Optional AI Setup
+
+The AI extraction endpoint is optional. To enable it:
+
+1. Create a Gemini API key at Google AI Studio.
+2. Deploy `api/chapters.js` with Vercel.
+3. Set `GEMINI_API_KEY` in the Vercel environment variables.
+4. Set `AI_CHAPTER_ENDPOINT` in `js/chapters.js` to the deployed `/api/chapters` URL.
+5. Redeploy the site and test chapter extraction from the browser Console.
+
+Never put the API key in source code or commit it to GitHub.
+The setup instructions and remaining manual actions are documented in
+[`implementation.md`](implementation.md).
+
+---
+
 ## Installing Oriva
 
 Oriva can be installed as a desktop application through supported browsers.
@@ -216,10 +241,19 @@ Oriva is designed around local document storage and user privacy.
 
 - PDF files are stored locally using IndexedDB.
 - Reading progress and document metadata are maintained on the device.
-- Documents are not uploaded to a cloud server.
+- Documents are not uploaded to a cloud server during local-only extraction.
+- If optional AI extraction is enabled, extracted PDF text is sent to Google Gemini through the Vercel API.
 - No external account or registration is required.
 
 **Your documents stay in your browser's local storage.**
+
+### Optional AI chapter extraction
+
+When AI chapter extraction is enabled, PDF text is sent to Google Gemini through a
+serverless API so chapter titles can be organized. Do not add private or
+confidential documents to the AI-enabled reader. Google may use text sent through
+the free tier to improve its products. API keys must be stored as an environment
+variable on Vercel, never in source code or on GitHub.
 
 ---
 
